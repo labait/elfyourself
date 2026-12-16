@@ -11,6 +11,7 @@ export async function startVideoGeneration(payload) {
   const response = await fetch("/api/generate-video", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
+    credentials: "same-origin",
     body: JSON.stringify(payload),
   });
 

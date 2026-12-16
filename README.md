@@ -10,6 +10,7 @@ App **Vue 3 + Vite + Tailwind CSS** deployata su **Netlify**. La generazione vid
 4. Polling via function `video-status` → `GET /v1/videos/{request_id}`
 5. Spinner natalizio in attesa
 6. Video con Scarica / Condividi / Rigenera
+7. Limite **3 generazioni/giorno** tramite cookie `elfyourself-generations` (`YYYY-MM-DD:count`)
 
 ## Setup locale
 

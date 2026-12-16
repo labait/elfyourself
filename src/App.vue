@@ -1,8 +1,13 @@
 <script setup>
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { getVideoStatus, startVideoGeneration } from "./lib/api.js";
 import { compressImage, fileToDataUrl } from "./lib/image.js";
 import { DEFAULT_SETTINGS, STORAGE_KEY } from "./lib/constants.js";
+import {
+  MAX_GENERATIONS_PER_DAY,
+  readGenerationState,
+  writeGenerationState,
+} from "./lib/generations.js";
 import SnowScene from "./components/SnowScene.vue";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import UploadZone from "./components/UploadZone.vue";
@@ -29,6 +34,7 @@ const videoUrl = ref("");
 const requestId = ref("");
 const error = ref("");
 const statusText = ref("Preparazione della magia natalizia");
+const generationsRemaining = ref(MAX_GENERATIONS_PER_DAY);
 
 const fileInput = ref(null);
 const cameraInput = ref(null);
@@ -37,6 +43,24 @@ let pollTimer = null;
 let abortPoll = false;
 
 const previewStep = computed(() => step.value === "preview");
+const generationsLabel = computed(() => {
+  const left = generationsRemaining.value;
+  if (left <= 0) return `Limite giornaliero raggiunto (0/${MAX_GENERATIONS_PER_DAY})`;
+  return `Generazioni rimaste oggi: ${left}/${MAX_GENERATIONS_PER_DAY}`;
+});
+
+function refreshGenerations() {
+  generationsRemaining.value = readGenerationState().remaining;
+}
+
+function syncGenerationsFromResponse(data) {
+  if (data?.generations && typeof data.generations.remaining === "number") {
+    generationsRemaining.value = data.generations.remaining;
+    writeGenerationState(data.generations.used ?? MAX_GENERATIONS_PER_DAY - data.generations.remaining);
+    return;
+  }
+  refreshGenerations();
+}
 
 function saveSettings(next) {
   settings.value = { ...settings.value, ...next };
@@ -161,6 +185,12 @@ async function startGeneration() {
     return;
   }
 
+  refreshGenerations();
+  if (generationsRemaining.value <= 0) {
+    error.value = `Hai raggiunto il limite di ${MAX_GENERATIONS_PER_DAY} video al giorno. Torna domani!`;
+    return;
+  }
+
   clearPoll();
   abortPoll = false;
   step.value = "loading";
@@ -177,6 +207,8 @@ async function startGeneration() {
       resolution: settings.value.resolution || "720p",
     });
 
+    syncGenerationsFromResponse(startData);
+
     if (startData.video?.url) {
       videoUrl.value = startData.video.url;
       step.value = "result";
@@ -192,6 +224,7 @@ async function startGeneration() {
     statusText.value = "Gli elfi stanno animando la tua foto";
     await pollUntilDone(id);
   } catch (err) {
+    refreshGenerations();
     error.value = err?.message || String(err);
     step.value = imageDataUrl.value ? "preview" : "welcome";
   }
@@ -284,6 +317,10 @@ async function shareVideo() {
   }
 }
 
+onMounted(() => {
+  refreshGenerations();
+});
+
 onBeforeUnmount(() => {
   clearPoll();
 });
@@ -315,6 +352,9 @@ onBeforeUnmount(() => {
       </p>
       <p class="mx-auto mt-3 max-w-[36ch] text-[1.05rem] leading-relaxed text-snow-dim">
         Benvenuto nella bottega degli elfi: carica un ritratto e lascia che Grok lo animi in un video natalizio.
+      </p>
+      <p class="mx-auto mt-3 text-sm font-medium text-gold-soft/90">
+        {{ generationsLabel }}
       </p>
     </header>
 

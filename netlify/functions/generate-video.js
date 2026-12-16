@@ -1,11 +1,13 @@
 import { startGeneration } from "./_xai.js";
+import { consumeGeneration, MAX_GENERATIONS_PER_DAY } from "./_generations.js";
 
-function netlifyJson(statusCode, body) {
+function netlifyJson(statusCode, body, extraHeaders = {}) {
   return {
     statusCode,
     headers: {
       "Content-Type": "application/json",
       "Cache-Control": "no-store",
+      ...extraHeaders,
     },
     body: JSON.stringify(body),
   };
@@ -35,6 +37,22 @@ export async function handler(event) {
     });
   }
 
+  const generation = consumeGeneration(event.headers.cookie || event.headers.Cookie || "");
+  if (!generation.allowed) {
+    return netlifyJson(
+      429,
+      {
+        error: generation.error,
+        generations: {
+          used: generation.state.count,
+          remaining: generation.state.remaining,
+          limit: MAX_GENERATIONS_PER_DAY,
+        },
+      },
+      { "Set-Cookie": generation.setCookie }
+    );
+  }
+
   let payload;
   try {
     payload = JSON.parse(event.body || "{}");
@@ -44,7 +62,25 @@ export async function handler(event) {
 
   try {
     const result = await startGeneration(apiKey, payload);
-    return netlifyJson(result.status, result.body);
+    const body =
+      result.status >= 200 && result.status < 300
+        ? {
+            ...result.body,
+            generations: {
+              used: generation.state.count,
+              remaining: generation.state.remaining,
+              limit: MAX_GENERATIONS_PER_DAY,
+            },
+          }
+        : result.body;
+
+    // Count only successful start requests
+    const headers =
+      result.status >= 200 && result.status < 300
+        ? { "Set-Cookie": generation.setCookie }
+        : {};
+
+    return netlifyJson(result.status, body, headers);
   } catch (err) {
     return netlifyJson(502, { error: err.message || "Errore di rete verso x.ai" });
   }

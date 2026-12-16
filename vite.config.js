@@ -2,6 +2,10 @@ import { defineConfig, loadEnv } from "vite";
 import vue from "@vitejs/plugin-vue";
 import tailwindcss from "@tailwindcss/vite";
 import { pollStatus, startGeneration } from "./netlify/functions/_xai.js";
+import {
+  consumeGeneration,
+  MAX_GENERATIONS_PER_DAY,
+} from "./netlify/functions/_generations.js";
 
 function localApiPlugin() {
   return {
@@ -30,9 +34,41 @@ function localApiPlugin() {
               return;
             }
 
+            const generation = consumeGeneration(req.headers.cookie || "");
+            if (!generation.allowed) {
+              res.statusCode = 429;
+              res.setHeader("Content-Type", "application/json");
+              res.setHeader("Set-Cookie", generation.setCookie);
+              res.end(
+                JSON.stringify({
+                  error: generation.error,
+                  generations: {
+                    used: generation.state.count,
+                    remaining: generation.state.remaining,
+                    limit: MAX_GENERATIONS_PER_DAY,
+                  },
+                })
+              );
+              return;
+            }
+
             const result = await startGeneration(apiKey, payload);
             res.statusCode = result.status;
             res.setHeader("Content-Type", "application/json");
+            if (result.status >= 200 && result.status < 300) {
+              res.setHeader("Set-Cookie", generation.setCookie);
+              res.end(
+                JSON.stringify({
+                  ...result.body,
+                  generations: {
+                    used: generation.state.count,
+                    remaining: generation.state.remaining,
+                    limit: MAX_GENERATIONS_PER_DAY,
+                  },
+                })
+              );
+              return;
+            }
             res.end(JSON.stringify(result.body));
           } catch (err) {
             res.statusCode = 500;
