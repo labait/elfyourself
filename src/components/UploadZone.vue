@@ -30,7 +30,7 @@ defineEmits(["open-file", "open-camera", "drag-over", "drag-leave", "drop"]);
       <div class="gift-icon animate-bob" aria-hidden="true" />
       <p class="m-0 font-brand text-xl font-bold">Trascina qui la tua foto</p>
       <p class="m-0 text-center text-[0.95rem] text-snow-dim">
-        oppure scegli dal disco · su mobile puoi usare la fotocamera
+        oppure scegli dal disco · oppure apri la fotocamera
       </p>
     </div>
 

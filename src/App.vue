@@ -13,6 +13,7 @@ import {
 import SnowScene from "./components/SnowScene.vue";
 import SettingsPanel from "./components/SettingsPanel.vue";
 import UploadZone from "./components/UploadZone.vue";
+import CameraCapture from "./components/CameraCapture.vue";
 import LoadingState from "./components/LoadingState.vue";
 import ResultView from "./components/ResultView.vue";
 
@@ -40,7 +41,6 @@ const generationsRemaining = ref(MAX_GENERATIONS_PER_DAY);
 const debugMode = ref(false);
 
 const fileInput = ref(null);
-const cameraInput = ref(null);
 
 let pollTimer = null;
 let abortPoll = false;
@@ -138,7 +138,29 @@ function openFilePicker() {
 }
 
 function openCamera() {
-  cameraInput.value?.click();
+  error.value = "";
+  step.value = "camera";
+}
+
+async function onCameraCapture(dataUrl) {
+  error.value = "";
+  try {
+    imageDataUrl.value = await compressImage(dataUrl);
+    imageName.value = `scatto-${Date.now()}.jpg`;
+    videoUrl.value = "";
+    step.value = "preview";
+  } catch (err) {
+    error.value = err.message || "Errore nel salvataggio dello scatto.";
+    step.value = "camera";
+  }
+}
+
+function onCameraCancel() {
+  step.value = imageDataUrl.value ? "preview" : "welcome";
+}
+
+function onCameraError(message) {
+  if (message) error.value = message;
 }
 
 async function pollUntilDone(id) {
@@ -389,6 +411,13 @@ onBeforeUnmount(() => {
       @drop="onDrop"
     />
 
+    <CameraCapture
+      v-else-if="step === 'camera'"
+      @capture="onCameraCapture"
+      @cancel="onCameraCancel"
+      @error="onCameraError"
+    />
+
     <section v-else-if="previewStep" class="animate-rise-delay mt-7 text-center">
       <div
         class="inline-block max-w-full rounded-[calc(1.25rem+4px)] bg-gradient-to-br from-gold-soft/35 to-holly/25 p-2"
@@ -457,12 +486,4 @@ onBeforeUnmount(() => {
   </main>
 
   <input ref="fileInput" class="sr-only" type="file" accept="image/*" @change="onFileChange" />
-  <input
-    ref="cameraInput"
-    class="sr-only"
-    type="file"
-    accept="image/*"
-    capture="environment"
-    @change="onFileChange"
-  />
 </template>

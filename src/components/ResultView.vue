@@ -12,13 +12,13 @@ defineEmits(["download", "share", "regenerate", "new-photo"]);
 <template>
   <section class="animate-rise mt-7">
     <h2 class="mb-4 text-center font-display text-2xl">Ecco il tuo Elf Yourself</h2>
-    <div class="text-center">
+    <div class="w-full">
       <div
-        class="inline-block max-w-full rounded-[calc(1.25rem+4px)] bg-gradient-to-br from-gold-soft/35 to-holly/25 p-2"
+        class="w-full rounded-[calc(1.25rem+4px)] bg-gradient-to-br from-gold-soft/35 to-holly/25 p-2"
       >
         <video
           :src="videoUrl"
-          class="mx-auto block max-h-[420px] max-w-[min(100%,420px)] rounded-[1.25rem] bg-black object-cover"
+          class="block h-auto w-full rounded-[1.25rem] bg-black object-contain"
           controls
           playsinline
           autoplay
