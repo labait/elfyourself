@@ -1,0 +1,10 @@
+.DS_Store
+.idea/
+.vscode/
+*.log
+# Non pubblicare chiavi locali
+config.local.js
+.env
+.env.*
+
+config.js
