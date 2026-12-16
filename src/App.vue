@@ -1,0 +1,397 @@
+<script setup>
+import { computed, onBeforeUnmount, ref } from "vue";
+import { getVideoStatus, startVideoGeneration } from "./lib/api.js";
+import { compressImage, fileToDataUrl } from "./lib/image.js";
+import { DEFAULT_SETTINGS, STORAGE_KEY } from "./lib/constants.js";
+import SnowScene from "./components/SnowScene.vue";
+import SettingsPanel from "./components/SettingsPanel.vue";
+import UploadZone from "./components/UploadZone.vue";
+import LoadingState from "./components/LoadingState.vue";
+import ResultView from "./components/ResultView.vue";
+
+function loadSettings() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+const step = ref("welcome");
+const showSettings = ref(false);
+const settings = ref(loadSettings());
+const dragOver = ref(false);
+const imageDataUrl = ref("");
+const imageName = ref("");
+const videoUrl = ref("");
+const requestId = ref("");
+const error = ref("");
+const statusText = ref("Preparazione della magia natalizia");
+
+const fileInput = ref(null);
+const cameraInput = ref(null);
+
+let pollTimer = null;
+let abortPoll = false;
+
+const previewStep = computed(() => step.value === "preview");
+
+function saveSettings(next) {
+  settings.value = { ...settings.value, ...next };
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings.value));
+  showSettings.value = false;
+}
+
+function clearPoll() {
+  abortPoll = true;
+  if (pollTimer) {
+    clearTimeout(pollTimer);
+    pollTimer = null;
+  }
+}
+
+async function acceptFile(file) {
+  error.value = "";
+  if (!file) return;
+  if (!file.type.startsWith("image/")) {
+    error.value = "Seleziona un file immagine (JPG, PNG, WEBP…).";
+    return;
+  }
+  if (file.size > 15 * 1024 * 1024) {
+    error.value = "Immagine troppo grande (max 15 MB).";
+    return;
+  }
+
+  try {
+    const raw = await fileToDataUrl(file);
+    imageDataUrl.value = await compressImage(raw);
+    imageName.value = file.name || "foto.jpg";
+    videoUrl.value = "";
+    step.value = "preview";
+  } catch (err) {
+    error.value = err.message || "Errore nel caricamento dell'immagine.";
+  }
+}
+
+function onFileChange(event) {
+  const file = event.target.files?.[0];
+  acceptFile(file);
+  event.target.value = "";
+}
+
+function onDrop(event) {
+  event.preventDefault();
+  dragOver.value = false;
+  acceptFile(event.dataTransfer.files?.[0]);
+}
+
+function onDragOver(event) {
+  event.preventDefault();
+  dragOver.value = true;
+}
+
+function onDragLeave() {
+  dragOver.value = false;
+}
+
+function openFilePicker() {
+  fileInput.value?.click();
+}
+
+function openCamera() {
+  cameraInput.value?.click();
+}
+
+async function pollUntilDone(id) {
+  const startedAt = Date.now();
+  const interval = Number(settings.value.pollIntervalMs) || 4000;
+  const timeout = Number(settings.value.pollTimeoutMs) || 300000;
+
+  return new Promise((resolve, reject) => {
+    const tick = async () => {
+      if (abortPoll) {
+        reject(new Error("Generazione annullata."));
+        return;
+      }
+
+      if (Date.now() - startedAt > timeout) {
+        reject(new Error("Timeout: la generazione sta impiegando troppo. Riprova."));
+        return;
+      }
+
+      try {
+        const data = await getVideoStatus(id);
+        const status = (data.status || "").toLowerCase();
+
+        if (status === "done" || status === "completed" || status === "succeeded") {
+          const url = data.video?.url || data.url;
+          if (!url) {
+            reject(new Error("Generazione completata ma senza URL video."));
+            return;
+          }
+          videoUrl.value = url;
+          step.value = "result";
+          resolve(url);
+          return;
+        }
+
+        if (status === "failed" || status === "error" || status === "cancelled") {
+          reject(new Error(data.error || data.message || "La generazione video è fallita."));
+          return;
+        }
+
+        const elapsedSec = Math.round((Date.now() - startedAt) / 1000);
+        statusText.value = `Magia in corso · ${elapsedSec}s · stato: ${status || "pending"}`;
+        pollTimer = setTimeout(tick, interval);
+      } catch (err) {
+        reject(err);
+      }
+    };
+
+    tick();
+  });
+}
+
+async function startGeneration() {
+  error.value = "";
+  if (!imageDataUrl.value) {
+    error.value = "Carica prima un'immagine.";
+    return;
+  }
+
+  clearPoll();
+  abortPoll = false;
+  step.value = "loading";
+  videoUrl.value = "";
+  requestId.value = "";
+  statusText.value = "Invio dell'immagine agli elfi di Grok";
+
+  try {
+    const startData = await startVideoGeneration({
+      imageDataUrl: imageDataUrl.value,
+      prompt: settings.value.prompt,
+      model: settings.value.model,
+      duration: Number(settings.value.duration) || 8,
+      resolution: settings.value.resolution || "720p",
+    });
+
+    if (startData.video?.url) {
+      videoUrl.value = startData.video.url;
+      step.value = "result";
+      return;
+    }
+
+    const id = startData.request_id || startData.id || startData.job_id;
+    if (!id) {
+      throw new Error("La risposta API non contiene né un video né un request_id.");
+    }
+
+    requestId.value = id;
+    statusText.value = "Gli elfi stanno animando la tua foto";
+    await pollUntilDone(id);
+  } catch (err) {
+    error.value = err?.message || String(err);
+    step.value = imageDataUrl.value ? "preview" : "welcome";
+  }
+}
+
+function resetToUpload() {
+  clearPoll();
+  error.value = "";
+  videoUrl.value = "";
+  requestId.value = "";
+  step.value = imageDataUrl.value ? "preview" : "welcome";
+}
+
+function newPhoto() {
+  clearPoll();
+  imageDataUrl.value = "";
+  imageName.value = "";
+  videoUrl.value = "";
+  requestId.value = "";
+  error.value = "";
+  step.value = "welcome";
+}
+
+async function downloadVideo() {
+  if (!videoUrl.value) return;
+  try {
+    const res = await fetch(videoUrl.value);
+    const blob = await res.blob();
+    const objectUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = objectUrl;
+    a.download = `elf-yourself-${Date.now()}.mp4`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(objectUrl);
+  } catch {
+    window.open(videoUrl.value, "_blank", "noopener,noreferrer");
+  }
+}
+
+async function shareVideo() {
+  if (!videoUrl.value) return;
+  const shareData = {
+    title: "Elf Yourself",
+    text: "Guarda il mio video Elf Yourself natalizio!",
+    url: videoUrl.value,
+  };
+
+  try {
+    if (navigator.share) {
+      if (navigator.canShare) {
+        const res = await fetch(videoUrl.value);
+        const blob = await res.blob();
+        const file = new File([blob], "elf-yourself.mp4", { type: blob.type || "video/mp4" });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ ...shareData, files: [file] });
+          return;
+        }
+      }
+      await navigator.share(shareData);
+      return;
+    }
+  } catch (err) {
+    if (err?.name === "AbortError") return;
+  }
+
+  try {
+    await navigator.clipboard.writeText(videoUrl.value);
+    alert("Link del video copiato negli appunti.");
+  } catch {
+    window.open(videoUrl.value, "_blank", "noopener,noreferrer");
+  }
+}
+
+onBeforeUnmount(() => {
+  clearPoll();
+});
+</script>
+
+<template>
+  <SnowScene />
+
+  <button
+    class="absolute top-4 right-4 z-20 inline-flex items-center rounded-full border border-snow/20 bg-pine-deep/55 px-3.5 py-2 text-sm font-medium text-snow-dim backdrop-blur-md transition hover:bg-pine/85 hover:text-snow"
+    type="button"
+    @click="showSettings = !showSettings"
+  >
+    Impostazioni
+  </button>
+
+  <main class="relative z-10 mx-auto w-full max-w-[720px] px-5 pb-16 pt-8 sm:px-8 sm:pt-12">
+    <header class="animate-rise pb-6 pt-[clamp(2rem,8vh,4.5rem)] text-center">
+      <h1 class="font-brand text-[clamp(2.75rem,10vw,4.75rem)] font-extrabold leading-[0.95] tracking-[-0.04em]">
+        <span
+          class="mb-[0.35em] block font-display text-[0.42em] font-bold tracking-[0.28em] text-gold-soft uppercase opacity-90"
+        >
+          Natale · Magia · Tu
+        </span>
+        <span class="brand-gradient">Elf Yourself</span>
+      </h1>
+      <p class="mx-auto mt-4 max-w-[28ch] font-display text-[clamp(1.15rem,3.2vw,1.45rem)] font-medium leading-snug text-snow">
+        Diventa un elfo. <span class="text-gold-soft">Una foto basta.</span>
+      </p>
+      <p class="mx-auto mt-3 max-w-[36ch] text-[1.05rem] leading-relaxed text-snow-dim">
+        Benvenuto nella bottega degli elfi: carica un ritratto e lascia che Grok lo animi in un video natalizio.
+      </p>
+    </header>
+
+    <SettingsPanel
+      v-if="showSettings"
+      :settings="settings"
+      @save="saveSettings"
+      @close="showSettings = false"
+    />
+
+    <UploadZone
+      v-if="step === 'welcome'"
+      :drag-over="dragOver"
+      @open-file="openFilePicker"
+      @open-camera="openCamera"
+      @drag-over="onDragOver"
+      @drag-leave="onDragLeave"
+      @drop="onDrop"
+    />
+
+    <section v-else-if="previewStep" class="animate-rise-delay mt-7 text-center">
+      <div
+        class="inline-block max-w-full rounded-[calc(1.25rem+4px)] bg-gradient-to-br from-gold-soft/35 to-holly/25 p-2"
+      >
+        <img
+          :src="imageDataUrl"
+          :alt="imageName || 'Anteprima foto'"
+          class="mx-auto block max-h-[420px] max-w-[min(100%,420px)] rounded-[1.25rem] object-cover"
+        />
+      </div>
+      <p class="mt-3 text-sm text-snow-dim">
+        {{ imageName || "Foto pronta" }} · pronta per diventare un elfo
+      </p>
+      <div class="mt-5 flex flex-wrap justify-center gap-3 max-sm:flex-col">
+        <button
+          class="inline-flex min-h-12 items-center justify-center rounded-full bg-gradient-to-br from-holly-bright to-holly px-5 py-2.5 font-brand text-[0.95rem] font-bold text-snow shadow-[0_10px_28px_rgba(196,30,58,0.35)] transition hover:-translate-y-0.5 max-sm:w-full"
+          type="button"
+          @click="startGeneration"
+        >
+          Trasforma in elfo
+        </button>
+        <button
+          class="inline-flex min-h-12 items-center justify-center rounded-full border border-snow/20 bg-snow/10 px-5 py-2.5 font-brand text-[0.95rem] font-bold text-snow transition hover:-translate-y-0.5 hover:bg-snow/16 max-sm:w-full"
+          type="button"
+          @click="openFilePicker"
+        >
+          Cambia foto
+        </button>
+        <button
+          class="inline-flex min-h-12 items-center justify-center rounded-full border border-snow/20 bg-snow/10 px-5 py-2.5 font-brand text-[0.95rem] font-bold text-snow transition hover:-translate-y-0.5 hover:bg-snow/16 max-sm:w-full"
+          type="button"
+          @click="openCamera"
+        >
+          Scatta di nuovo
+        </button>
+      </div>
+    </section>
+
+    <LoadingState
+      v-else-if="step === 'loading'"
+      :status-text="statusText"
+      :request-id="requestId"
+      @cancel="resetToUpload"
+    />
+
+    <ResultView
+      v-else-if="step === 'result'"
+      :video-url="videoUrl"
+      @download="downloadVideo"
+      @share="shareVideo"
+      @regenerate="startGeneration"
+      @new-photo="newPhoto"
+    />
+
+    <p
+      v-if="error"
+      class="mt-5 animate-rise rounded-[0.85rem] border border-holly-bright/45 bg-holly/18 px-4 py-3 text-[0.95rem] leading-snug text-[#ffd6dc]"
+      role="alert"
+    >
+      {{ error }}
+    </p>
+
+    <p class="mt-10 text-center text-xs text-snow-dim/55">
+      Vue · Vite · Tailwind · Netlify Functions
+    </p>
+  </main>
+
+  <input ref="fileInput" class="sr-only" type="file" accept="image/*" @change="onFileChange" />
+  <input
+    ref="cameraInput"
+    class="sr-only"
+    type="file"
+    accept="image/*"
+    capture="environment"
+    @change="onFileChange"
+  />
+</template>

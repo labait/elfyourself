@@ -2,9 +2,10 @@
 .idea/
 .vscode/
 *.log
-# Non pubblicare chiavi locali
-config.local.js
+node_modules
+dist
 .env
 .env.*
-
-config.js
+!.env.example
+.netlify
+*.local
