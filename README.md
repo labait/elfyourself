@@ -11,6 +11,7 @@ App **Vue 3 + Vite + Tailwind CSS** deployata su **Netlify**. La generazione vid
 5. Spinner natalizio in attesa
 6. Video con Scarica / Condividi / Rigenera
 7. Limite **3 generazioni/giorno** tramite cookie `elfyourself-generations` (`YYYY-MM-DD:count`)
+8. Debug: apri qualsiasi URL con `?debug` → imposta `elfyourself-debug=1` e disattiva il limite
 
 ## Setup locale
 

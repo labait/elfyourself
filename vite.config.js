@@ -38,7 +38,7 @@ function localApiPlugin() {
             if (!generation.allowed) {
               res.statusCode = 429;
               res.setHeader("Content-Type", "application/json");
-              res.setHeader("Set-Cookie", generation.setCookie);
+              if (generation.setCookie) res.setHeader("Set-Cookie", generation.setCookie);
               res.end(
                 JSON.stringify({
                   error: generation.error,
@@ -46,6 +46,7 @@ function localApiPlugin() {
                     used: generation.state.count,
                     remaining: generation.state.remaining,
                     limit: MAX_GENERATIONS_PER_DAY,
+                    debug: false,
                   },
                 })
               );
@@ -56,14 +57,17 @@ function localApiPlugin() {
             res.statusCode = result.status;
             res.setHeader("Content-Type", "application/json");
             if (result.status >= 200 && result.status < 300) {
-              res.setHeader("Set-Cookie", generation.setCookie);
+              if (generation.setCookie) res.setHeader("Set-Cookie", generation.setCookie);
               res.end(
                 JSON.stringify({
                   ...result.body,
                   generations: {
                     used: generation.state.count,
-                    remaining: generation.state.remaining,
+                    remaining: generation.debug
+                      ? MAX_GENERATIONS_PER_DAY
+                      : generation.state.remaining,
                     limit: MAX_GENERATIONS_PER_DAY,
+                    debug: Boolean(generation.debug),
                   },
                 })
               );

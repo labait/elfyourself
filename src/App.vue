@@ -5,6 +5,8 @@ import { compressImage, fileToDataUrl } from "./lib/image.js";
 import { DEFAULT_SETTINGS, STORAGE_KEY } from "./lib/constants.js";
 import {
   MAX_GENERATIONS_PER_DAY,
+  activateDebugFromQuery,
+  isDebugEnabled,
   readGenerationState,
   writeGenerationState,
 } from "./lib/generations.js";
@@ -35,6 +37,7 @@ const requestId = ref("");
 const error = ref("");
 const statusText = ref("Preparazione della magia natalizia");
 const generationsRemaining = ref(MAX_GENERATIONS_PER_DAY);
+const debugMode = ref(false);
 
 const fileInput = ref(null);
 const cameraInput = ref(null);
@@ -44,19 +47,29 @@ let abortPoll = false;
 
 const previewStep = computed(() => step.value === "preview");
 const generationsLabel = computed(() => {
+  if (debugMode.value) return "Modalità debug attiva · generazioni illimitate";
   const left = generationsRemaining.value;
   if (left <= 0) return `Limite giornaliero raggiunto (0/${MAX_GENERATIONS_PER_DAY})`;
   return `Generazioni rimaste oggi: ${left}/${MAX_GENERATIONS_PER_DAY}`;
 });
 
 function refreshGenerations() {
-  generationsRemaining.value = readGenerationState().remaining;
+  debugMode.value = isDebugEnabled();
+  const state = readGenerationState();
+  generationsRemaining.value = debugMode.value ? MAX_GENERATIONS_PER_DAY : state.remaining;
 }
 
 function syncGenerationsFromResponse(data) {
+  if (data?.generations?.debug || isDebugEnabled()) {
+    debugMode.value = true;
+    generationsRemaining.value = MAX_GENERATIONS_PER_DAY;
+    return;
+  }
   if (data?.generations && typeof data.generations.remaining === "number") {
     generationsRemaining.value = data.generations.remaining;
-    writeGenerationState(data.generations.used ?? MAX_GENERATIONS_PER_DAY - data.generations.remaining);
+    writeGenerationState(
+      data.generations.used ?? MAX_GENERATIONS_PER_DAY - data.generations.remaining
+    );
     return;
   }
   refreshGenerations();
@@ -186,7 +199,7 @@ async function startGeneration() {
   }
 
   refreshGenerations();
-  if (generationsRemaining.value <= 0) {
+  if (!debugMode.value && generationsRemaining.value <= 0) {
     error.value = `Hai raggiunto il limite di ${MAX_GENERATIONS_PER_DAY} video al giorno. Torna domani!`;
     return;
   }
@@ -318,6 +331,7 @@ async function shareVideo() {
 }
 
 onMounted(() => {
+  activateDebugFromQuery();
   refreshGenerations();
 });
 

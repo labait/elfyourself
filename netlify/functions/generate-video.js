@@ -39,6 +39,7 @@ export async function handler(event) {
 
   const generation = consumeGeneration(event.headers.cookie || event.headers.Cookie || "");
   if (!generation.allowed) {
+    const headers = generation.setCookie ? { "Set-Cookie": generation.setCookie } : {};
     return netlifyJson(
       429,
       {
@@ -47,9 +48,10 @@ export async function handler(event) {
           used: generation.state.count,
           remaining: generation.state.remaining,
           limit: MAX_GENERATIONS_PER_DAY,
+          debug: false,
         },
       },
-      { "Set-Cookie": generation.setCookie }
+      headers
     );
   }
 
@@ -68,15 +70,18 @@ export async function handler(event) {
             ...result.body,
             generations: {
               used: generation.state.count,
-              remaining: generation.state.remaining,
+              remaining: generation.debug
+                ? MAX_GENERATIONS_PER_DAY
+                : generation.state.remaining,
               limit: MAX_GENERATIONS_PER_DAY,
+              debug: Boolean(generation.debug),
             },
           }
         : result.body;
 
-    // Count only successful start requests
+    // Count only successful start requests (skip Set-Cookie in debug mode)
     const headers =
-      result.status >= 200 && result.status < 300
+      result.status >= 200 && result.status < 300 && generation.setCookie
         ? { "Set-Cookie": generation.setCookie }
         : {};
 

@@ -1,4 +1,5 @@
 export const GENERATIONS_COOKIE = "elfyourself-generations";
+export const DEBUG_COOKIE = "elfyourself-debug";
 export const MAX_GENERATIONS_PER_DAY = 3;
 
 export function todayKey(date = new Date()) {
@@ -19,6 +20,11 @@ export function parseCookieHeader(cookieHeader = "") {
       jar[key] = decodeURIComponent(value);
     });
   return jar;
+}
+
+export function isDebugEnabled(cookieHeader) {
+  const jar = parseCookieHeader(cookieHeader);
+  return jar[DEBUG_COOKIE] === "1";
 }
 
 export function readGenerationState(cookieHeader) {
@@ -54,9 +60,22 @@ function secondsUntilEndOfUtcDay(now = new Date()) {
 export function consumeGeneration(cookieHeader) {
   const state = readGenerationState(cookieHeader);
 
+  if (isDebugEnabled(cookieHeader)) {
+    return {
+      allowed: true,
+      debug: true,
+      state: {
+        ...state,
+        remaining: MAX_GENERATIONS_PER_DAY,
+      },
+      setCookie: null,
+    };
+  }
+
   if (state.count >= MAX_GENERATIONS_PER_DAY) {
     return {
       allowed: false,
+      debug: false,
       state,
       setCookie: buildGenerationCookie(state.count, state.date),
       error: `Hai raggiunto il limite di ${MAX_GENERATIONS_PER_DAY} video al giorno. Torna domani!`,
@@ -72,6 +91,7 @@ export function consumeGeneration(cookieHeader) {
 
   return {
     allowed: true,
+    debug: false,
     state: nextState,
     setCookie: buildGenerationCookie(nextCount, state.date),
   };
