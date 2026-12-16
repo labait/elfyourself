@@ -35,6 +35,7 @@ In locale Vite espone `/api/*` con lo stesso codice delle Netlify Functions (mid
 |----------|----------|--------|
 | `POST /api/generate-video` | `generate-video` | Avvia image-to-video |
 | `GET /api/video-status?id=…` | `video-status` | Polling stato job |
+| `GET /api/download-video?url=…` | `download-video` | Proxy download con `Content-Disposition: attachment` |
 
 Body di generazione:
 

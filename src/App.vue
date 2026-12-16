@@ -217,19 +217,36 @@ function newPhoto() {
 
 async function downloadVideo() {
   if (!videoUrl.value) return;
+
+  const filename = `elf-yourself-${Date.now()}.mp4`;
+  const proxyUrl = `/api/download-video?url=${encodeURIComponent(videoUrl.value)}&filename=${encodeURIComponent(filename)}`;
+
   try {
-    const res = await fetch(videoUrl.value);
+    const res = await fetch(proxyUrl);
+    if (!res.ok) {
+      let message = `Download fallito (${res.status})`;
+      try {
+        const data = await res.json();
+        if (data.error) message = data.error;
+      } catch {
+        // ignore non-JSON error bodies
+      }
+      throw new Error(message);
+    }
+
     const blob = await res.blob();
     const objectUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = objectUrl;
-    a.download = `elf-yourself-${Date.now()}.mp4`;
+    a.download = filename;
+    a.rel = "noopener";
+    a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     a.remove();
-    URL.revokeObjectURL(objectUrl);
-  } catch {
-    window.open(videoUrl.value, "_blank", "noopener,noreferrer");
+    window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+  } catch (err) {
+    error.value = err?.message || "Impossibile scaricare il video.";
   }
 }
 
